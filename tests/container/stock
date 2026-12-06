@@ -69,7 +69,7 @@ _stock_container() {
     stock_remove_container
     set +e
     timeout --signal=TERM --kill-after=10 "${CHECK_TIMEOUT_SECONDS:-900}" docker run --rm \
-        --cidfile "${cidfile}" --user 19001:19001 --cpus 4 --memory "${CHECK_MEMORY:-4g}" \
+        --cidfile "${cidfile}" --user 19001:19001 --cpus "${CHECK_CPUS:-4}" --memory "${CHECK_MEMORY:-4g}" \
         --ulimit nofile=256:256 --pids-limit 512 --read-only --cap-drop ALL --security-opt no-new-privileges \
         --network "${network}" "${mounts[@]}" \
         --tmpfs "/scratch:rw,exec,nosuid,size=${CHECK_SCRATCH_SIZE:-1g},mode=1777" \
