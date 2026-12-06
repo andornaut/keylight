@@ -649,5 +649,5 @@ ifaddr = ">=0.1.7"
 
 [metadata]
 lock-version = "2.1"
-python-versions = "~3.12"
-content-hash = "3e0c0a5ec2df0bfe3321c5a63f450902a16784950df06e671e7cb1b27d94c6df"
+python-versions = ">=3.12,<3.13"
+content-hash = "8e4f2203b12c275effa96a28fe51a4509e874d0f6e0ffaf879fe269962423f07"

@@ -1,26 +1,32 @@
 [build-system]
 build-backend = "poetry.core.masonry.api"
-requires = ["poetry-core"]
+requires = ["poetry-core>=2.0.1"]
 
-[tool.poetry]
+[project]
 name = "keylight"
-authors = ["andornaut <andornaut@users.noreply.github.com>"]
+authors = [{ name = "andornaut", email = "andornaut@users.noreply.github.com" }]
 description = "A CLI to control an Elgato Key Light"
 version = "0.3.0"
 readme = "README.md"
-license = "MIT"
-homepage = "https://github.com/andornaut/keylight"
-repository = "https://github.com/andornaut/keylight"
+dynamic = ["classifiers", "license"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "leglight>=0.2.0,<0.3.0",
+  # Imported directly to catch the errors leglight raises through it.
+  "requests>=2.32,<3.0",
+  "typer>=0.27,<0.30",
+]
 
-[tool.poetry.dependencies]
-python = "~3.12"
-leglight = "^0.2.0"
-# Imported directly to catch the errors leglight raises through it.
-requests = "^2.32"
-typer = ">=0.27,<0.30"
+[project.urls]
+Homepage = "https://github.com/andornaut/keylight"
+Repository = "https://github.com/andornaut/keylight"
 
-[tool.poetry.scripts]
+[project.scripts]
 keylight = "keylight.main:main"
+
+[tool.poetry]
+# Preserve the license field and classifier in the published metadata.
+license = "MIT"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "0.17.6"
