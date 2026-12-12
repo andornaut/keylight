@@ -73,7 +73,7 @@ jobs:
           source tests/container/stock
           stock_begin "$PWD"
           STOCK_OUTPUT_DIR=
-          markdown_image=node:24.23.0
+          markdown_image=node:24.24.0
           STOCK_NETWORK=bridge stock_run "${markdown_image}" -- sh -ec 'mkdir -p /scratch/markdown
           cp tests/container/package.json tests/container/package-lock.json /scratch/markdown/
           npm ci --prefix /scratch/markdown --ignore-scripts --no-audit --no-fund --maxsockets=1 >&2
