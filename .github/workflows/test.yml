@@ -88,6 +88,6 @@ jobs:
           source tests/container/stock
           stock_begin "$PWD"
           STOCK_OUTPUT_DIR=
-          shellcheck_image=koalaman/shellcheck:v0.11.0
+          shellcheck_image=koalaman/shellcheck:v0.12.0
           stock_readonly "${shellcheck_image}" /bin/shellcheck -x -P SCRIPTDIR tests/container/stock tests/container/check-stock tests/container/python tests/container/markdown
           stock_finish
