@@ -8,9 +8,19 @@ stock_remove_container() {
     fi
 }
 
+# Stop the Docker client and its timer, which as background jobs ignore a terminal interrupt.
+_stock_stop_jobs() {
+    if (( ${#stock_jobs[@]} )); then
+        kill -KILL "${stock_jobs[@]}" 2>/dev/null || true
+        wait "${stock_jobs[@]}" 2>/dev/null || true
+        stock_jobs=()
+    fi
+}
+
 stock_cleanup() {
     local status=$?
     trap - EXIT INT TERM HUP
+    _stock_stop_jobs
     stock_remove_container
     find "${scratch}" -depth -delete
     exit "${status}"
@@ -22,6 +32,7 @@ stock_begin() {
     stock_source=${scratch}/source
     cidfile=${scratch}/container.id
     git_metadata=(git --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null)
+    stock_jobs=()
     trap stock_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -50,10 +61,51 @@ stock_readonly() {
     _stock_container readonly "$@"
 }
 
+_stock_memory() {
+    # Docker memory suffixes use powers of 1024. Pass only bounded, positive bytes to Docker.
+    LC_ALL=C awk -v value="${CHECK_MEMORY:-4g}" 'BEGIN {
+        if (!match(value, /^[+]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?/)) exit 1
+        amount = substr(value, 1, RLENGTH) + 0
+        unit = tolower(substr(value, RLENGTH + 1))
+        sub(/^ +/, "", unit)
+        if (unit !~ /^(b|[kmgtp](b|ib)?)?$/) exit 1
+        power = unit == "" ? 0 : index("bkmgtp", substr(unit, 1, 1)) - 1
+        bytes = amount * 1024 ^ power
+        if (!(bytes >= 1 && bytes <= 4294967296)) exit 1
+        printf "%.0f\n", int(bytes)
+    }' || { printf 'CHECK_MEMORY must be a positive Docker size at or below 4 GiB.\n' >&2; return 2; }
+}
+
+_stock_cpus() {
+    # Docker takes fractional CPUs. Accept a decimal above zero and at most four.
+    local cpus=${CHECK_CPUS:-4}
+    if [[ ! ${cpus} =~ ^([0-3](\.[0-9]+)?|4(\.0+)?)$ || ${cpus} =~ ^0(\.0+)?$ ]]; then
+        printf 'CHECK_CPUS must be a decimal greater than zero and at most 4.\n' >&2
+        return 2
+    fi
+    printf '%s\n' "${cpus}"
+}
+
+_stock_timeout() {
+    # Seconds above zero, whole or decimal, as the script container runner accepts.
+    local seconds=${CHECK_TIMEOUT_SECONDS:-900}
+    if [[ ! ${seconds} =~ ^[0-9]+(\.[0-9]+)?$ || ! ${seconds} =~ [1-9] ]]; then
+        printf 'CHECK_TIMEOUT_SECONDS must be a positive number of seconds.\n' >&2
+        return 2
+    fi
+    printf '%s\n' "${seconds}"
+}
+
+# Enforce the time limit in Bash, not timeout(1), whose interrupt status differs between GNU
+# coreutils and uutils. The wait for background jobs ends at once on a trapped signal, so INT, TERM
+# and HUP exit 130, 143 and 129. An expired limit returns 124. Every path removes the container.
 _stock_container() {
-    local mode=$1 image=$2 entrypoint=$3 status network=${STOCK_NETWORK:-none}
+    local mode=$1 image=$2 entrypoint=$3 status cpus memory seconds finished='' network=${STOCK_NETWORK:-none}
     local -a mounts=()
     shift 3
+    cpus=$(_stock_cpus) || return
+    memory=$(_stock_memory) || return
+    seconds=$(_stock_timeout) || return
     if [[ ${mode} == readonly ]]; then
         network=none
         mounts+=(--mount "type=bind,source=${stock_source},target=/work,readonly")
@@ -67,16 +119,22 @@ _stock_container() {
         mounts+=(--mount "type=bind,source=${STOCK_OUTPUT_DIR},target=/outputs")
     fi
     stock_remove_container
-    set +e
-    timeout --signal=TERM --kill-after=10 "${CHECK_TIMEOUT_SECONDS:-900}" docker run --rm \
-        --cidfile "${cidfile}" --user 19001:19001 --cpus "${CHECK_CPUS:-4}" --memory "${CHECK_MEMORY:-4g}" \
-        --ulimit nofile=256:256 --pids-limit 512 --read-only --cap-drop ALL --security-opt no-new-privileges \
+    docker run --rm \
+        --cidfile "${cidfile}" --user 19001:19001 --cpus "${cpus}" --memory "${memory}" \
+        --ulimit "nofile=${CHECK_NOFILE:-256}:${CHECK_NOFILE:-256}" --pids-limit 512 --read-only --cap-drop ALL --security-opt no-new-privileges \
         --network "${network}" "${mounts[@]}" \
         --tmpfs "/scratch:rw,exec,nosuid,size=${CHECK_SCRATCH_SIZE:-1g},mode=1777" \
         --tmpfs "/tmp:rw,exec,nosuid,size=${CHECK_TMP_SIZE:-1g},mode=1777" \
-        --env HOME=/tmp --env TMPDIR=/scratch --workdir /work --entrypoint "${entrypoint}" "${image}" "$@"
+        --env HOME=/tmp --env TMPDIR=/scratch --workdir /work --entrypoint "${entrypoint}" "${image}" "$@" &
+    stock_jobs=("$!")
+    sleep "${seconds}" &
+    stock_jobs+=("$!")
+    set +e
+    wait -n -p finished "${stock_jobs[@]}"
     status=$?
     set -e
+    if [[ ${finished} == "${stock_jobs[1]}" ]]; then status=124; fi
+    _stock_stop_jobs
     stock_remove_container
     return "${status}"
 }
