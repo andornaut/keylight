@@ -14,7 +14,7 @@ dependencies = [
   "leglight>=0.2.0,<0.3.0",
   # Imported directly to catch the errors leglight raises through it.
   "requests>=2.32,<3.0",
-  "typer>=0.27,<0.30",
+  "typer>=0.29.3,<0.30",
 ]
 
 [project.urls]
