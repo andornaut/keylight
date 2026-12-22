@@ -29,5 +29,5 @@ keylight = "keylight.main:main"
 license = "MIT"
 
 [tool.poetry.group.dev.dependencies]
-ruff = "0.17.6"
+ruff = "0.17.7"
 
