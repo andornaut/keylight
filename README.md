@@ -11,7 +11,7 @@ Built with [Typer](https://typer.tiangolo.com/) and powered by the [pyleglight](
 
 ## Requirements
 
-* Python ~3.12
+- Python ~3.12
 
 ## Installation
 
