@@ -95,7 +95,7 @@ poetry run ruff format --check .
 poetry build
 ```
 
-The full gate runs Ruff, Markdown lint and distribution packaging. No test suite
+The full gate runs Ruff, Prettier, Markdown lint and distribution packaging. No test suite
 is declared. Native Poetry commands run on the host; `poetry build` writes distributions under `dist/`.
 
 ## Publishing
