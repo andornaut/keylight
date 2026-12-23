@@ -20,6 +20,8 @@ _stock_stop_jobs() {
 stock_cleanup() {
     local status=$?
     trap - EXIT INT TERM HUP
+    # A signal can arrive after a job starts and before stock_jobs records it.
+    mapfile -t stock_jobs < <(jobs -p)
     _stock_stop_jobs
     stock_remove_container
     find "${scratch}" -depth -delete
