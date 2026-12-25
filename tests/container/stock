@@ -1,10 +1,26 @@
 #!/usr/bin/env bash
-# Shared Docker defaults for project-owned native checks.
 
 stock_remove_container() {
     if [[ -s ${cidfile} ]]; then
         docker rm --force -- "$(cat "${cidfile}")" >/dev/null 2>&1 || true
         unlink "${cidfile}"
+    fi
+    _stock_close_output
+}
+
+# The container user needs write access to the output directory, whose mode is the caller's. Open
+# it only while a container runs.
+_stock_open_output() {
+    mkdir -p -- "$1"
+    stock_output_mode=$(stat -c %a -- "$1")
+    stock_output=$1
+    chmod 1777 -- "$1"
+}
+
+_stock_close_output() {
+    if [[ -n ${stock_output} ]]; then
+        chmod "${stock_output_mode}" -- "${stock_output}" || true
+        stock_output=
     fi
 }
 
@@ -35,6 +51,7 @@ stock_begin() {
     cidfile=${scratch}/container.id
     git_metadata=(git --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null)
     stock_jobs=()
+    stock_output=
     trap stock_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -79,7 +96,7 @@ _stock_memory() {
 }
 
 _stock_cpus() {
-    # Docker takes fractional CPUs. Accept a decimal above zero and at most four.
+    # Docker takes fractional CPUs.
     local cpus=${CHECK_CPUS:-4}
     if [[ ! ${cpus} =~ ^([0-3](\.[0-9]+)?|4(\.0+)?)$ || ${cpus} =~ ^0(\.0+)?$ ]]; then
         printf 'CHECK_CPUS must be a decimal greater than zero and at most 4.\n' >&2
@@ -89,7 +106,6 @@ _stock_cpus() {
 }
 
 _stock_timeout() {
-    # Seconds above zero, whole or decimal, as the script container runner accepts.
     local seconds=${CHECK_TIMEOUT_SECONDS:-900}
     if [[ ! ${seconds} =~ ^[0-9]+(\.[0-9]+)?$ || ! ${seconds} =~ [1-9] ]]; then
         printf 'CHECK_TIMEOUT_SECONDS must be a positive number of seconds.\n' >&2
@@ -98,12 +114,9 @@ _stock_timeout() {
     printf '%s\n' "${seconds}"
 }
 
-# Enforce the time limit in Bash, not timeout(1), whose interrupt status differs between GNU
-# coreutils and uutils. The wait for the Docker client ends at once on a trapped signal, so INT,
-# TERM and HUP exit 130, 143 and 129. The timer is a subshell with no child process: its timed read
-# of a FIFO that has no writer expires, then it records the expiry and kills the client, and the
-# limit returns 124. Waiting for the client by its process ID returns its status even when it
-# exited before the wait began. Every path removes the container.
+# Wait for the client by PID to preserve its status. Trapped INT, TERM and HUP
+# exit 130, 143 and 129; timer expiry returns 124. Cleanup removes the
+# container.
 _stock_container() {
     local mode=$1 image=$2 entrypoint=$3 status cpus memory seconds network=${STOCK_NETWORK:-none}
     local timer=${scratch}/timer expired=${scratch}/expired
@@ -120,11 +133,10 @@ _stock_container() {
         if [[ ${mode} == source ]]; then mounts+=(--mount "type=bind,source=${stock_source},target=/source,readonly"); fi
     fi
     if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then
-        mkdir -p -- "${STOCK_OUTPUT_DIR}"
-        chmod 1777 -- "${STOCK_OUTPUT_DIR}"
         mounts+=(--mount "type=bind,source=${STOCK_OUTPUT_DIR},target=/outputs")
     fi
     stock_remove_container
+    if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then _stock_open_output "${STOCK_OUTPUT_DIR}"; fi
     rm -f -- "${timer}" "${expired}"
     mkfifo -- "${timer}"
     docker run --rm \
@@ -150,6 +162,7 @@ _stock_container() {
 stock_copy_source() {
     [[ ! -d ${stock_source} ]] || return 0
     local path source target parent component
+    local -a components
     mkdir "${stock_source}"
     collect_source "${checkout}" '' > "${scratch}/source.list" || return
     while IFS= read -r -d '' path; do
